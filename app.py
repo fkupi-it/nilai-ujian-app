@@ -95,6 +95,12 @@ if menu_option == "📊 Olah Nilai":
         else:
             selected_angkatan = st.text_input("Angkatan", value="2023").strip()
 
+    sertakan_th = st.checkbox(
+        "Sertakan mahasiswa Tidak Hadir (TH) ke dalam sheet Nilai (nilai = 0)",
+        value=True,
+        help="Jika dicentang, mahasiswa dari master data angkatan terpilih yang tidak mengikuti ujian akan dimasukkan ke sheet Nilai dengan status TH dan nilai 0."
+    )
+
     st.divider()
 
     st.subheader("2. Unggah File Ujian")
@@ -154,8 +160,9 @@ if menu_option == "📊 Olah Nilai":
         df_th = df_master[~df_master['NIM'].isin(nim_hadir)].copy()
         
         cols_nilai_order = ['Sesi', 'NIM', 'Nama', 'Jumlah Benar', 'Nilai (100)'] + soal_cols
+        df_nilai_hadir = df_raw.reindex(columns=cols_nilai_order).fillna('')
         
-        if not df_th.empty:
+        if sertakan_th and not df_th.empty:
             df_th['Sesi'] = "TH"
             df_th['Jumlah Benar'] = 0
             df_th['Nilai (100)'] = 0.0
@@ -163,19 +170,13 @@ if menu_option == "📊 Olah Nilai":
                 df_th[sc] = "TH"
                 
             df_nilai_th = df_th.reindex(columns=cols_nilai_order).fillna('')
-        else:
-            df_nilai_th = pd.DataFrame(columns=cols_nilai_order)
-                
-        df_nilai_hadir = df_raw.reindex(columns=cols_nilai_order).fillna('')
-        
-        if not df_th.empty:
             df_nilai_final = pd.concat([df_nilai_hadir, df_nilai_th], ignore_index=True)
         else:
             df_nilai_final = df_nilai_hadir.copy()
             
         df_nilai_final = df_nilai_final.sort_values(by=['Nilai (100)', 'NIM'], ascending=[False, True]).reset_index(drop=True)
         
-        # Analisis Statistik
+        # Analisis Statistik (tetap dihitung dari peserta yang hadir)
         opsi_valid = ['A', 'B', 'C', 'D', 'E']
         df_analisis_peserta = df_raw[df_raw[soal_cols].isin(opsi_valid).any(axis=1)].copy()
         
@@ -315,7 +316,8 @@ if menu_option == "📊 Olah Nilai":
         
         filename_download = f"[Nilai] {nama_matkul}_{combo_tgl_versi}_{jenis_ujian}_{tgl_indo}.xlsx"
         
-        st.success(f"✅ Data berhasil diproses untuk **{nama_matkul} - {jenis_ujian}**!")
+        status_th_info = "termasuk mahasiswa Tidak Hadir (TH)" if sertakan_th else "hanya peserta yang hadir"
+        st.success(f"✅ Data berhasil diproses untuk **{nama_matkul} - {jenis_ujian}** ({status_th_info})!")
         st.download_button(
             label=f"📥 Download File: {filename_download}",
             data=output_buffer,
@@ -393,17 +395,15 @@ elif menu_option == "⚡ Generate Soal":
                 "Pilihan 5"
             ]
             
-            # Membuat Workbook Excel menggunakan xlsxwriter (100% identik dengan hasil export Google Sheets / AppScript)
             gen_buffer = io.BytesIO()
             workbook = xlsxwriter.Workbook(gen_buffer, {'in_memory': True})
-            worksheet = workbook.add_worksheet('Sheet1') # Mengunci nama sheet harus persis 'Sheet1'
+            worksheet = workbook.add_worksheet('Sheet1')
             
-            # Write Header di baris 0
             for col_idx, header_text in enumerate(headers_cbt):
                 worksheet.write(0, col_idx, header_text)
                 
             count_soal = 0
-            row_out_idx = 1 # Mulai dari baris ke-2 (indeks 1)
+            row_out_idx = 1
             
             for idx, row in df_soal.iterrows():
                 def get_by_idx(c_idx):
@@ -445,21 +445,20 @@ elif menu_option == "⚡ Generate Soal":
                 if 'audio' in media:
                     vignette_formatted += f'<br><br><video controls="controls" width="300" height="150"><source src="https://fkupi-it.github.io/mediacbt/{id_base}.mp3" type="audio/mpeg"></video>'
                 
-                # Pengulangan nilai numerik persis seperti AppScript
-                worksheet.write(row_out_idx, 0, 0) # Kolom A: Tipe Soal
-                worksheet.write(row_out_idx, 1, 1) # Kolom B: Tampilan Urutan
-                worksheet.write(row_out_idx, 2, 0) # Kolom C: Sembunyikan Pilihan
-                worksheet.write(row_out_idx, 4, 0) # Kolom E: Enkripsi
+                worksheet.write(row_out_idx, 0, 0)
+                worksheet.write(row_out_idx, 1, 1)
+                worksheet.write(row_out_idx, 2, 0)
+                worksheet.write(row_out_idx, 4, 0)
                 
-                worksheet.write(row_out_idx, 15, vignette_formatted) # Kolom P: Badan Soal
-                worksheet.write(row_out_idx, 16, pertanyaan)          # Kolom Q: Pertanyaan
-                worksheet.write(row_out_idx, 17, 1)                  # Kolom R: Kunci
+                worksheet.write(row_out_idx, 15, vignette_formatted)
+                worksheet.write(row_out_idx, 16, pertanyaan)
+                worksheet.write(row_out_idx, 17, 1)
                 
-                if opsi_benar:  worksheet.write(row_out_idx, 18, opsi_benar)  # Kolom S
-                if opsi_salah1: worksheet.write(row_out_idx, 19, opsi_salah1) # Kolom T
-                if opsi_salah2: worksheet.write(row_out_idx, 20, opsi_salah2) # Kolom U
-                if opsi_salah3: worksheet.write(row_out_idx, 21, opsi_salah3) # Kolom V
-                if opsi_salah4: worksheet.write(row_out_idx, 22, opsi_salah4) # Kolom W
+                if opsi_benar:  worksheet.write(row_out_idx, 18, opsi_benar)
+                if opsi_salah1: worksheet.write(row_out_idx, 19, opsi_salah1)
+                if opsi_salah2: worksheet.write(row_out_idx, 20, opsi_salah2)
+                if opsi_salah3: worksheet.write(row_out_idx, 21, opsi_salah3)
+                if opsi_salah4: worksheet.write(row_out_idx, 22, opsi_salah4)
                 
                 row_out_idx += 1
                 count_soal += 1
